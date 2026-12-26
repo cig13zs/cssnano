@@ -2,8 +2,13 @@ import {
   AT_RULE_BLOCK,
   AT_RULE_STATEMENT,
   DECLARATION,
+  isRuleOrAtRuleKind,
   RULE,
 } from '../../ir/blockRecord.js';
+import {
+  keepsRunsApart,
+  separatesDependentRuns,
+} from '../../ir/independence.js';
 import { propertyNameKey } from '../../ir/propertyName.js';
 import { remove } from '../../ir/treeEdits.js';
 import { parseLayerNames } from '../../values/layerNames.js';
@@ -45,9 +50,19 @@ const EMPTY_VALUE_DESCRIPTORS = new Set(['initial-value', 'result']);
  * @param {number} childCount the live children of a rule or block; 0 otherwise
  * @param {boolean} isLayer whether the entry is a layer at-rule
  * @param {boolean} isRedundantLayer whether the entry is a named layer that declares nothing new
+ * @param {boolean} [apart] whether its container keeps its runs of
+ * declarations apart, so that no rule or at-rule leaves from between them
  * @return {boolean}
  */
-function shouldDiscard(context, record, childCount, isLayer, isRedundantLayer) {
+function shouldDiscard(
+  context,
+  record,
+  childCount,
+  isLayer,
+  isRedundantLayer,
+  apart = false
+) {
+  if (apart && isRuleOrAtRuleKind(record.kind)) return false;
   const { tokenLists } = context;
   if (record.kind === DECLARATION) {
     return (
@@ -202,9 +217,14 @@ class DiscardWalk {
   walkChildren(container, isLayer, layerId) {
     if (!isLayer) this.scopes.push(undefined);
     const { links } = this.records;
+    const apart = keepsRunsApart(
+      this.records,
+      this.context.tokenLists,
+      container
+    );
     for (let entry = links.firstChild(container); entry !== -1;) {
       const next = links.nextSibling(entry);
-      this.discardEmpty(entry, layerId);
+      this.discardEmpty(entry, layerId, apart);
       entry = next;
     }
     if (!isLayer) this.scopes.pop();
@@ -226,9 +246,11 @@ class DiscardWalk {
   /**
    * @param {ArenaIndex} index
    * @param {number} parentId id of the enclosing layer, 0 outside layers
+   * @param {boolean} [apart] whether the entry's container keeps its runs of
+   * declarations apart
    * @return {void}
    */
-  discardEmpty(index, parentId = 0) {
+  discardEmpty(index, parentId = 0, apart = false) {
     const { records, context } = this;
     const record = records.entry(index);
     const hasChildren = record.kind === RULE || record.kind === AT_RULE_BLOCK;
@@ -260,7 +282,16 @@ class DiscardWalk {
     const isRedundantLayer =
       name !== undefined && childCount === 0 && this.isDeclared(layerId);
 
-    if (shouldDiscard(context, record, childCount, isLayer, isRedundantLayer)) {
+    if (
+      shouldDiscard(
+        context,
+        record,
+        childCount,
+        isLayer,
+        isRedundantLayer,
+        apart
+      )
+    ) {
       remove(records, index);
       context.messages.push({ index, type: 'removal', plugin: DISCARD_PLUGIN });
     } else {
@@ -302,6 +333,8 @@ export function discardEmptyRecords(records, context, visitor) {
  */
 export function removeAndDiscardEmptiedRecords(records, context, index) {
   const { links } = records;
+  const { tokenLists } = context;
+  if (separatesDependentRuns(records, tokenLists, index)) return;
   let parent = links.parentOf(index);
   remove(records, index);
   while (parent !== -1) {
@@ -309,7 +342,18 @@ export function removeAndDiscardEmptiedRecords(records, context, index) {
     if (record.kind !== RULE && record.kind !== AT_RULE_BLOCK) break;
     const isLayer = isLayerRecord(record);
     if (
-      !shouldDiscard(context, record, links.childCount(parent), isLayer, false)
+      !shouldDiscard(
+        context,
+        record,
+        links.childCount(parent),
+        isLayer,
+        false
+      ) ||
+      separatesDependentRuns(
+        records,
+        tokenLists,
+        /** @type {ArenaIndex} */ (parent)
+      )
     ) {
       break;
     }

@@ -16,6 +16,7 @@ import {
 import { remove as detachRecord } from '../ir/treeEdits.js';
 import { normalizeEntry } from '../plugins/postcss-normalize-whitespace/lib/normalizeRaws.js';
 import { writeRootAfter } from '../ir/rawEdits.js';
+import { separatesDependentRuns } from '../ir/independence.js';
 
 /** @import {ArenaIndex} from '../ir/blockRecord.js' */
 /** @import {BlockRecords} from '../ir/blockRecords.js' */
@@ -184,7 +185,11 @@ export function walkUp(state, plan, browsers, round) {
     const remove =
       plan.discardEmpty !== undefined
         ? (index) => removeAndDiscardEmptiedRecords(records, context, index)
-        : (index) => detachRecord(records, index);
+        : (index) => {
+            if (!separatesDependentRuns(records, context.tokenLists, index)) {
+              detachRecord(records, index);
+            }
+          };
     for (const { transform, options } of plan.symbols) {
       transform(lists, options, remove, records, context);
     }

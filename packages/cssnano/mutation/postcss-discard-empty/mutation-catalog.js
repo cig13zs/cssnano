@@ -192,8 +192,7 @@ export const mutations = [
       '../../src/plugins/postcss-discard-empty/discardRecords.js',
       import.meta.url
     ).href,
-    find: '    const isLayer = isLayerRecord(record);\n    if (\n      !shouldDiscard(context, record, links.childCount(parent), isLayer, false)',
-    replace:
-      '    const isLayer = false;\n    if (\n      !shouldDiscard(context, record, links.childCount(parent), isLayer, false)',
+    find: '    const isLayer = isLayerRecord(record);\n    if (\n      !shouldDiscard(',
+    replace: '    const isLayer = false;\n    if (\n      !shouldDiscard(',
   },
 ];
